@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>BASIC Emulator by Yasushi Kodama.</title>
+    <style>
+        body {
+            background-color: black;
+            color: #BBBBBB;
+            font-family: monospace;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+        #screen {
+            position: relative;
+            width: 660px;
+            height: 420px;
+            margin: 20px auto;
+            border: 2px solid #444;
+            background-color: #000;
+            box-shadow: 0 0 10px rgba(0,255,0,0.5);
+        }
+        #textScreen {
+            white-space: pre;
+            font-size: 14px;
+            line-height: 16px;
+            width: 640px;
+            height: 400px;
+            padding: 10px;
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+        }
+        #cursor {
+            display: inline-block;
+            width: 4px;
+            height: 16px;
+            background-color: #BBBBBB;
+            vertical-align: bottom;
+            animation: blink 1s step-start infinite;
+        }
+        @keyframes blink {
+            50% { background-color: transparent; }
+        }
+    </style>
+</head>
+<body>
+    <div id="screen">
+        <canvas id="canvas" width="660" height="450"></canvas>
+        <div id="textScreen"></div>
+    </div>
+    <input type="text" id="input" style="
+    position: absolute;
+    bottom: 40px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 640px;
+    font-family: monospace;
+    font-size:14px;
+    padding:5px;
+    background-color: black;
+    color: #BBBBBB;
+    border: 1px solid #444;
+    ">
+    <h2 style="color:#BBBBBB;text-align:center;margin-top:10px;">
+        BASIC Emulator 05/28/2025 by Yasushi Kodama.
+    </h2>
+    <script>
+        const textScreen = document.getElementById('textScreen');
+        const input = document.getElementById('input');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        let buffer = [];
+        const maxLines = 25;
+        let program = [];
+        let currentInputLine = '';
+        let variables = {}; // ← 変数管理オブジェクトを明示的に初期化
+
+        function printScreen() {
+            textScreen.innerHTML = buffer.join('\n') + '\n' + currentInputLine + '<span id="cursor"></span>';
+        }
+
+        function printLine(text = '') {
+            if (buffer.length >= maxLines) buffer.shift();
+            buffer.push(text.padEnd(80, ' ').substring(0, 80));
+            printScreen();
+        }
+
+        printLine('BASIC Emulator 05/28/2025 by Yasushi Kodama.');
+        printLine();
+        promptInput();
+
+        function drawLine(params, variables) {
+            const fullPattern = /^\s*\(?\s*(.+?)\s*,\s*(.+?)\s*\)?\s*-\s*\(?\s*(.+?)\s*,\s*(.+?)\s*\)?\s*(?:,\s*(\w+))?\s*$/;
+            const singlePattern = /^\s*\(?\s*(.+?)\s*,\s*(.+?)\s*\)?\s*(?:,\s*(\w+))?\s*$/;
+
+            let match;
+            try {
+                if (match = params.match(fullPattern)) { // 2点指定
+                    const [_, x1, y1, x2, y2, color] = match;
+                    const x1Val = evaluateExpression(x1.trim(), variables);
+                    const y1Val = evaluateExpression(y1.trim(), variables);
+                    const x2Val = evaluateExpression(x2.trim(), variables);
+                    const y2Val = evaluateExpression(y2.trim(), variables);
+
+                    ctx.strokeStyle = color || 'white';
+                    ctx.beginPath();
+                    ctx.moveTo(x1Val, y1Val);
+                    ctx.lineTo(x2Val, y2Val);
+                    ctx.stroke();
+                    printLine(`Line drawn (${x1Val},${y1Val})-(${x2Val},${y2Val}),${ctx.strokeStyle}`);
+
+                } else if (match = params.match(singlePattern)) { // 1点指定
+                    const [_, x, y, color] = match;
+                    const xVal = evaluateExpression(x.trim(), variables);
+                    const yVal = evaluateExpression(y.trim(), variables);
+
+                    ctx.fillStyle = color || 'white';
+                    ctx.fillRect(xVal, yVal, 2, 2);
+                    printLine(`Point drawn (${xVal},${yVal}),${ctx.fillStyle}`);
+                } else {
+                    printLine('Error: Syntax LINE(x1,y1)-(x2,y2),color or LINE(x,y),color');
+                }
+            } catch (e) {
+                printLine(`Error in LINE: ${e.message}`);
+            }
+        }
+
+        function drawCircle(params, variables) {
+        const matchFull = params.match(/^\s*\(?(.+?),\s*(.+?)\)?\s*,\s*(.+?)(?:\s*,\s*(\w+))?\s*$/);
+        const matchSingle = params.match(/^\s*\(?(.+?),\s*(.+?)\)?(?:\s*,\s*(\w+))?\s*$/);
+        try {
+            if (matchFull) { // 完全指定 (x,y),radius[,color]
+                const [_, x, y, radius, color] = matchFull;
+                const xVal = evaluateExpression(x.trim(), variables);
+                const yVal = evaluateExpression(y.trim(), variables);
+                const rVal = evaluateExpression(radius.trim(), variables);
+                ctx.strokeStyle = color || 'white';
+                ctx.beginPath();
+                ctx.arc(xVal, yVal, rVal, 0, 2 * Math.PI);
+                ctx.stroke();
+                printLine(`Circle drawn (${xVal},${yVal}), radius ${rVal}, ${ctx.strokeStyle}`);
+
+            } else if (matchSingle) { // 半径なし (x,y)[,color]の場合、小さい点を描画
+                const [_, x, y, color] = matchSingle;
+                const xVal = evaluateExpression(x.trim(), variables);
+                const yVal = evaluateExpression(y.trim(), variables);
+                ctx.fillStyle = color || 'white';
+                ctx.fillRect(xVal, yVal, 2, 2); // 2x2ピクセルの小さい点
+                printLine(`Point drawn (${xVal},${yVal}),${ctx.fillStyle}`);
+            } else {
+                printLine('Error: Syntax CIRCLE(x,y),radius[,color] or CIRCLE(x,y)[,color]');
+            }
+        } catch (e) {
+            printLine(`Error in CIRCLE: ${e.message}`);
+        }
+        }
+
+        function clearScreen(mode) {
+            if(mode === 1 || mode === 3) {
+                buffer = [];
+                printScreen();
+            }
+            if(mode === 2 || mode === 3) {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        function renumProgram() {
+            program.sort((a,b)=>a.number-b.number).forEach((line, idx)=> line.number = (idx + 1) * 10);
+            printLine('Program renumbered');
+        }
+
+        input.addEventListener('input', (e) => {
+            currentInputLine = input.value;
+            printScreen();
+        });
+
+        function evaluateExpression(expr, variables) {
+            const tokens = expr.match(/\d+|\w+|[\+\-\*\/\(\)]/g);
+            if (!tokens) throw new Error('Invalid expression');
+
+            let pos = 0;
+
+            function parseExpression() {
+                let value = parseTerm();
+                while (tokens[pos] === '+' || tokens[pos] === '-') {
+                    const op = tokens[pos++];
+                    const term = parseTerm();
+                    if (op === '+') value += term;
+                    else value -= term;
+                }
+                return value;
+            }
+
+            function parseTerm() {
+                let value = parseFactor();
+                while (tokens[pos] === '*' || tokens[pos] === '/') {
+                    const op = tokens[pos++];
+                    const factor = parseFactor();
+                    if (op === '*') value *= factor;
+                    else value /= factor;
+                }
+                return value;
+            }
+
+            function parseFactor() {
+                let token = tokens[pos++];
+                if (token === '(') {
+                    const value = parseExpression();
+                    if (tokens[pos++] !== ')') throw new Error('Expected ")"');
+                    return value;
+                } else if (/\d+/.test(token)) {
+                    return parseInt(token, 10);
+                } else if (/\w+/.test(token)) {
+                    if (variables[token] === undefined) throw new Error(`Undefined variable: ${token}`);
+                    return variables[token];
+                } else {
+                    throw new Error(`Unexpected token: ${token}`);
+                }
+            }
+            return parseExpression();
+        }
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.stopPropagation(); // 他のイベントへの伝播を止める
+            }
+        });
+
+        textScreen.addEventListener('click', () => {
+            input.focus();
+        });
+
+        function promptInput() {
+            currentInputLine = '';
+            printLine('OK');
+            input.value = '';
+            input.focus();
+            updateInputLine();
+        }
+
+        // 画面更新時にカーソル位置を維持
+        input.addEventListener('keyup', updateInputLine);
+        input.addEventListener('click', updateInputLine);
+
+        function updateInputLine() {
+            currentInputLine = input.value;
+            printScreen();
+        }
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                currentInputLine = input.value.trim();
+                printLine(currentInputLine);
+                const isEditing = handleCommand(currentInputLine);
+                if (!isEditing) { // 編集モード以外は入力をクリア
+                    input.value = '';
+                    promptInput();
+                }
+            }
+        });
+
+        function saveProgram(filename) {
+            localStorage.setItem(filename, JSON.stringify(program));
+            printLine(`Saved ${filename}`);
+        }
+
+        // プログラムをlocalStorageから読み込む関数
+        function loadProgram(filename) {
+            const data = localStorage.getItem(filename);
+            if (data) {
+                program = JSON.parse(data);
+                printLine(`Loaded ${filename}`);
+            } else {
+                printLine(`File not found: ${filename}`);
+            }
+        }
+
+        function printHelp() {
+            const helpText = [
+                'Available commands:',
+                'LIST                   - Display current program',
+                'RUN                    - Execute the program',
+                'SAVE "filename"        - Save the program',
+                'LOAD "filename"        - Load a saved program',
+                'FILES                  - List saved program files',
+                'NEW                    - Clear the current program',
+                'RENUM                  - Renumber program lines',
+                'CLS [n]                - Clear screen (1:text, 2:graphics, 3:both)',
+                'LINE (x1,y1)-(x2,y2),color or LINE (x,y),color',
+                '                       - Draw a line or point (expressions allowed)',
+                'CIRCLE (x,y),radius,color or CIRCLE (x,y),color',
+                '                       - Draw a circle or point (expressions allowed)',
+                'variable = expression  - Assign expression result to variable',
+                'VARS                   - List current variables',
+                'UPPER                  - Convert program to uppercase',
+                'EDIT <line number>     - Edit specified line directly',
+                'HELP                   - Display this help message'
+            ];
+            helpText.forEach(line => printLine(line));
+        }
+
+        // プログラムを実行する関数
+        function executeProgram() {
+            program.sort((a, b) => a.number - b.number);
+            let i = 0;
+            const variables = {};
+            const stack = [];
+
+            while (i < program.length) {
+                const line = program[i].content.trim();
+                if (line.toUpperCase().startsWith('PRINT')) {
+                    let output = line.substring(5).trim();
+                        output = output.replace(/\"/g, '');
+                        output = output.replace(/\b[A-Za-z]\w*\b/g, match => variables[match] !== undefined ? variables[match] : match);
+                        printLine(output);
+                } else if (line.toUpperCase().startsWith('LINE')) {
+                    drawLine(line.substring(4).trim(), variables);  // ← variablesを追加
+                } else if (line.toUpperCase().startsWith('CIRCLE')) {
+                    drawCircle(line.substring(6).trim(), variables);  // ← variablesを追加        
+                } else if (line.toUpperCase().startsWith('LINE')) {
+                    drawLine(line.substring(4));
+                } else if (line.toUpperCase().startsWith('CIRCLE')) {
+                    drawCircle(line.substring(6));
+                } else if (line.toUpperCase().startsWith('FOR')) {
+                    const match = line.match(/FOR\s+(\w+)\s*=\s*(\d+)\s+TO\s+(\d+)/i);
+                    if (match) {
+                        const [_, variable, start, end] = match;
+                        variables[variable] = parseInt(start, 10);
+                        stack.push({ variable, end: parseInt(end, 10), lineIndex: i });
+                    } else {
+                        printLine('Syntax error in FOR');
+                        break;
+                    }
+                } else if (line.toUpperCase().startsWith('NEXT')) {
+                    if (stack.length === 0) {
+                        printLine('NEXT without FOR');
+                        break;
+                    }
+                    const loop = stack[stack.length - 1];
+                    variables[loop.variable] += 1;
+                    if (variables[loop.variable] <= loop.end) {
+                        i = loop.lineIndex;
+                    } else {
+                        stack.pop();
+                    }
+                } else if (/^[A-Za-z]\w*\s*=/.test(line)) {
+                    const varMatch = line.match(/^([A-Za-z]\w*)\s*=\s*(.+)$/);
+                    if (varMatch) {
+                        const variable = varMatch[1];
+                        const expression = varMatch[2];
+                        try {
+                            const result = evaluateExpression(expression, variables);
+                            variables[variable] = result;
+                        } catch (e) {
+                            printLine(`Error: ${e.message}`);
+                            break;
+                        }
+                    }
+                } else {
+                    printLine(`Unknown command: ${line}`);
+                    break;
+                }
+                i++;
+            }
+        }
+
+        function handleCommand(command) {
+            const editMatch = command.match(/^EDIT\s+(\d+)$/i);
+            if (editMatch) {
+                const lineNum = parseInt(editMatch[1], 10);
+                const lineToEdit = program.find(line => line.number === lineNum);
+                if (lineToEdit) {
+                    input.value = `${lineToEdit.number} ${lineToEdit.content}`;
+                    input.focus();
+                    updateInputLine();
+                } else {
+                    printLine(`Line ${lineNum} not found.`);
+                    promptInput();
+                }
+                return true; // EDITの場合trueを返す
+            }
+
+            const lineMatch = command.match(/^([0-9]+)\s+(.*)/);
+            const clsMatch = command.match(/^CLS(\s+(\d))?$/i);
+            const saveMatch = command.match(/^SAVE\s+"([^"]+)"$/i);
+            const loadMatch = command.match(/^LOAD\s+"([^"]+)"$/i);
+
+            if (lineMatch) {
+                const lineNumber = parseInt(lineMatch[1]);
+                const lineContent = lineMatch[2];
+                program = program.filter(line => line.number !== lineNumber);
+                program.push({ number: lineNumber, content: lineContent });
+            } else if (clsMatch) {
+                const mode = clsMatch[2] ? parseInt(clsMatch[2]) : 1;
+                clearScreen(mode);
+            } else if (saveMatch) {
+                saveProgram(saveMatch[1]);
+            } else if (loadMatch) {
+                loadProgram(loadMatch[1]);
+            } else if (command.toUpperCase() === 'RUN') {
+                executeProgram();
+            } else if (command.toUpperCase() === 'LIST') {
+                program.sort((a,b)=>a.number-b.number).forEach(line=>printLine(`${line.number} ${line.content}`));
+            } else if (command.toUpperCase() === 'NEW') {
+                program = [];
+                printLine('Program cleared');
+            } else if (command.toUpperCase() === 'RENUM') {
+                renumProgram();
+            } else if (command.toUpperCase() === 'FILES') {
+                printLine(Object.keys(localStorage).join(', '));
+            } else if (command.toUpperCase() === 'HELP') {
+                printHelp();
+            } else if (command.toUpperCase().startsWith('LINE')) {
+                drawLine(command.substring(4).trim(), variables);
+            } else if (command.toUpperCase().startsWith('CIRCLE')) {
+                drawCircle(command.substring(6).trim(), variables);
+            } else if (/^[A-Za-z]\w*\s*=/.test(command)) {
+                const varMatch = command.match(/^([A-Za-z]\w*)\s*=\s*(.+)$/);
+                if (varMatch) {
+                    const variable = varMatch[1];
+                    const expression = varMatch[2];
+                    try {
+                        const result = evaluateExpression(expression, variables);
+                        variables[variable] = result;
+                        printLine(`${variable} = ${result}`);
+                    } catch (e) {
+                        printLine(`Error: ${e.message}`);
+                    }
+                }
+            } else if (command.toUpperCase() === 'VARS') {
+                const varEntries = Object.entries(variables);
+                if (varEntries.length === 0) {
+                    printLine('No variables defined.');
+                } else {
+                    varEntries.forEach(([name, value]) => printLine(`${name} = ${value}`));
+                }
+            } else if (command.toUpperCase().startsWith('EDIT')) {
+                const editMatch = command.match(/^EDIT\s+(\d+)$/i);
+                if (editMatch) {
+                    const lineNum = parseInt(editMatch[1], 10);
+                    const lineToEdit = program.find(line => line.number === lineNum);
+                    if (lineToEdit) {
+                        input.value = `${lineToEdit.number} ${lineToEdit.content}`;
+                        input.focus();
+                        updateInputLine();
+                    } else {
+                        printLine(`Line ${lineNum} not found.`);
+                        promptInput();
+                    }
+                } else {
+                    printLine('Syntax error: EDIT <line number>');
+                    promptInput();
+                }
+            } else if (command.toUpperCase() === 'UPPER') {
+                program.forEach(line => line.content = line.content.toUpperCase());
+                printLine('Program converted to uppercase');
+            } else {
+                // 未知のコマンドの場合に表示する行を追加
+                printLine('Syntax error');
+            }
+            return false; // EDIT以外はfalseを返す
+        }
+
+        localStorage.clear();
+        if (!localStorage.getItem('test00.bas')) {
+            const initialProgram = [
+                { number: 10, content: 'FOR I=1 TO 3' },
+                { number: 20, content: 'PRINT "aaa"' },
+                { number: 23, content: 'LINE(10+I*60,100)-(100,I*40+200),GREEN' },              
+                { number: 25, content: 'PRINT I'},
+                { number: 30, content: 'NEXT'},
+                { number: 40, content: 'LINE (10,10)-(100,200),BLUE'},
+                { number: 50, content: 'CIRCLE (100,100),70,RED'}
+            ];
+            localStorage.setItem('test00.bas', JSON.stringify(initialProgram));
+        };
+        if (!localStorage.getItem('test01.bas')) {
+            const initialProgram = [
+                { number: 10, content: 'FOR I=1 TO 3' },
+                { number: 20, content: 'PRINT "aaa"' },
+                { number: 23, content: 'LINE(10+I*60,100)-(100,I*40+200),GREEN' },              
+                { number: 25, content: 'PRINT I'},
+                { number: 30, content: 'NEXT'},
+                { number: 40, content: 'LINE (10,10)-(100,200),BLUE'},
+                { number: 50, content: 'CIRCLE (100,100),70,RED'}
+            ];
+            localStorage.setItem('test01.bas', JSON.stringify(initialProgram));
+        };
+        textScreen.addEventListener('click', () => input.focus());
+        window.onload = () => input.focus();
+        function showSource() {
+            const sourceDiv = document.getElementById("sourceCode");
+            if (sourceDiv.style.display === "none") {
+                program.sort((a,b)=>a.number - b.number);
+                const maxLineNumLength = Math.max(...program.map(line => line.number.toString().length));
+
+                const sourceText = program.map(line => {
+                    const lineNumberStr = line.number.toString().padStart(maxLineNumLength, ' ');
+                    return `${lineNumberStr} ${line.content}`;
+                }).join('\n');
+                sourceDiv.textContent = sourceText;
+                fetch(location.href)
+                .then(response => response.text())
+                .then(text => {
+                const lines = text.split('\n').map(line => `<span>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</span>`).join('');
+                sourceDiv.innerHTML = lines;
+                sourceDiv.style.display = "block";
+                });
+            }
+        }
+
+        function hideSource() {
+            const sourceDiv = document.getElementById("sourceCode");
+            sourceDiv.style.display = "none";
+        }
+    </script>
+    <div id="sourceButton" align="center">
+    <button onclick="showSource()">Open Code View</button>
+    <button onclick="hideSource()">Close Code View</button>
+    </div>
+    <pre id="sourceCode" style="color:#BBBBBB; font-family: monospace; white-space: pre; padding:10px; width:660px; height: 800px; margin:10px auto; overflow-y: scroll; display:none; border:2px solid #444;"></pre>
+</body>
+</html>
