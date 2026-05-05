@@ -63,6 +63,58 @@
         #toolbar button:hover {
             background: #333;
         }
+        #toolbar button.active {
+            background: #4a6;
+            color: #000;
+            border-color: #4a6;
+        }
+        #softKeyboard {
+            width: 660px;
+            margin: 8px auto 0;
+            padding: 8px 6px;
+            background: #1a1a1a;
+            border: 1px solid #444;
+            box-sizing: border-box;
+        }
+        #softKeyboard .kbd-row {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 4px;
+        }
+        #softKeyboard .kbd-row:last-child {
+            margin-bottom: 0;
+        }
+        #softKeyboard button {
+            background: #222;
+            color: #BBBBBB;
+            border: 1px solid #444;
+            font-family: monospace;
+            font-size: 13px;
+            height: 32px;
+            min-width: 36px;
+            margin: 2px;
+            padding: 0 6px;
+            cursor: pointer;
+            flex: 0 0 auto;
+        }
+        #softKeyboard button:hover {
+            background: #333;
+        }
+        #softKeyboard button.wide {
+            min-width: 60px;
+        }
+        #softKeyboard button.space {
+            min-width: 220px;
+        }
+        #softKeyboard button.active {
+            background: #4a6;
+            color: #000;
+            border-color: #4a6;
+        }
+        #softKeyboard button.pressed {
+            background: #555;
+            color: #fff;
+        }
     </style>
 </head>
 <body>
@@ -84,11 +136,175 @@
         <button onclick="insertAndRun('run &quot;qsort.bas&quot;')">run "qsort.bas"</button>
         <button onclick="insertAndRun('run &quot;glass.bas&quot;')">run "glass.bas"</button>
         <button onclick="insertAndRun('run &quot;maze.bas&quot;')">run "maze.bas"</button>
+        <button onclick="insertAndRun('run &quot;flight.bas&quot;')">run "flight.bas"</button>
+        <br>
+        <button id="softKbToggle" onclick="toggleSoftKeyboard()">Soft Keyboard</button>
     </div>
     <div id="screen" tabindex="0">
         <canvas id="canvas" width="660" height="450"></canvas>
         <div id="textScreen"></div>
     </div>
+    <div id="softKeyboard" style="display:none;">
+        <div class="kbd-row">
+            <button data-key="1">1</button>
+            <button data-key="2">2</button>
+            <button data-key="3">3</button>
+            <button data-key="4">4</button>
+            <button data-key="5">5</button>
+            <button data-key="6">6</button>
+            <button data-key="7">7</button>
+            <button data-key="8">8</button>
+            <button data-key="9">9</button>
+            <button data-key="0">0</button>
+            <button data-key="-">-</button>
+            <button data-key="=">=</button>
+            <button class="wide" data-key="Backspace">BS</button>
+        </div>
+        <div class="kbd-row">
+            <button class="letter" data-key="q">q</button>
+            <button class="letter" data-key="w">w</button>
+            <button class="letter" data-key="e">e</button>
+            <button class="letter" data-key="r">r</button>
+            <button class="letter" data-key="t">t</button>
+            <button class="letter" data-key="y">y</button>
+            <button class="letter" data-key="u">u</button>
+            <button class="letter" data-key="i">i</button>
+            <button class="letter" data-key="o">o</button>
+            <button class="letter" data-key="p">p</button>
+            <button data-key="(">(</button>
+            <button data-key=")">)</button>
+            <button data-key="&quot;">"</button>
+        </div>
+        <div class="kbd-row">
+            <button class="letter" data-key="a">a</button>
+            <button class="letter" data-key="s">s</button>
+            <button class="letter" data-key="d">d</button>
+            <button class="letter" data-key="f">f</button>
+            <button class="letter" data-key="g">g</button>
+            <button class="letter" data-key="h">h</button>
+            <button class="letter" data-key="j">j</button>
+            <button class="letter" data-key="k">k</button>
+            <button class="letter" data-key="l">l</button>
+            <button data-key=";">;</button>
+            <button data-key=":">:</button>
+            <button data-key="'">'</button>
+            <button class="wide" data-key="Enter">Enter</button>
+        </div>
+        <div class="kbd-row">
+            <button id="softCapsKey" class="wide" onmousedown="event.preventDefault()" onclick="toggleSoftCaps()">Caps</button>
+            <button class="letter" data-key="z">z</button>
+            <button class="letter" data-key="x">x</button>
+            <button class="letter" data-key="c">c</button>
+            <button class="letter" data-key="v">v</button>
+            <button class="letter" data-key="b">b</button>
+            <button class="letter" data-key="n">n</button>
+            <button class="letter" data-key="m">m</button>
+            <button data-key=",">,</button>
+            <button data-key=".">.</button>
+            <button data-key="/">/</button>
+            <button data-key="?">?</button>
+        </div>
+        <div class="kbd-row">
+            <button data-key="+">+</button>
+            <button data-key="*">*</button>
+            <button data-key="!">!</button>
+            <button class="space" data-key=" ">Space</button>
+            <button data-key="ArrowLeft">&larr;</button>
+            <button data-key="ArrowDown">&darr;</button>
+            <button data-key="ArrowUp">&uarr;</button>
+            <button data-key="ArrowRight">&rarr;</button>
+        </div>
+    </div>
+    <script>
+        function toggleSoftKeyboard() {
+            const kbd = document.getElementById('softKeyboard');
+            const btn = document.getElementById('softKbToggle');
+            const isOpen = kbd.style.display !== 'none';
+            kbd.style.display = isOpen ? 'none' : 'block';
+            btn.classList.toggle('active', !isOpen);
+            const screenEl = document.getElementById('screen');
+            if (screenEl) screenEl.focus({ preventScroll: true });
+        }
+
+        let softCapsOn = false;
+        function toggleSoftCaps() {
+            softCapsOn = !softCapsOn;
+            document.querySelectorAll('#softKeyboard button.letter').forEach(b => {
+                const base = b.dataset.key;
+                b.textContent = softCapsOn ? base.toUpperCase() : base;
+            });
+            document.getElementById('softCapsKey').classList.toggle('active', softCapsOn);
+            const screenEl = document.getElementById('screen');
+            if (screenEl) screenEl.focus({ preventScroll: true });
+        }
+
+        function softKey(key) {
+            let actualKey = key;
+            if (/^[a-z]$/.test(key) && softCapsOn) actualKey = key.toUpperCase();
+            document.dispatchEvent(new KeyboardEvent('keydown', {
+                key: actualKey,
+                bubbles: true,
+                cancelable: true,
+            }));
+            const screenEl = document.getElementById('screen');
+            if (screenEl) screenEl.focus({ preventScroll: true });
+        }
+
+        (function setupSoftKeyboardRepeat() {
+            const kbd = document.getElementById('softKeyboard');
+            if (!kbd) return;
+
+            const INITIAL_DELAY_MS = 400;
+            const REPEAT_INTERVAL_MS = 40;
+
+            let pressTimer = null;
+            let repeatTimer = null;
+            let activeBtn = null;
+
+            function stopRepeat() {
+                if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+                if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+                if (activeBtn) { activeBtn.classList.remove('pressed'); activeBtn = null; }
+            }
+
+            function startRepeat(btn, key) {
+                stopRepeat();
+                activeBtn = btn;
+                btn.classList.add('pressed');
+                softKey(key);
+                pressTimer = setTimeout(() => {
+                    repeatTimer = setInterval(() => softKey(key), REPEAT_INTERVAL_MS);
+                }, INITIAL_DELAY_MS);
+            }
+
+            function findKeyButton(target) {
+                if (!target || !target.closest) return null;
+                const btn = target.closest('button[data-key]');
+                return btn && kbd.contains(btn) ? btn : null;
+            }
+
+            kbd.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return;
+                const btn = findKeyButton(e.target);
+                if (!btn) return;
+                e.preventDefault();
+                startRepeat(btn, btn.dataset.key);
+            });
+
+            kbd.addEventListener('touchstart', (e) => {
+                const btn = findKeyButton(e.target);
+                if (!btn) return;
+                e.preventDefault();
+                startRepeat(btn, btn.dataset.key);
+            }, { passive: false });
+
+            document.addEventListener('mouseup', stopRepeat);
+            document.addEventListener('touchend', stopRepeat);
+            document.addEventListener('touchcancel', stopRepeat);
+            window.addEventListener('blur', stopRepeat);
+            kbd.addEventListener('mouseleave', stopRepeat);
+        })();
+    </script>
     <h2 style="color:#BBBBBB;text-align:center;margin-top:10px;">
         BASIC Emulator 04/29/2026 by Yasushi Kodama.
     </h2>
